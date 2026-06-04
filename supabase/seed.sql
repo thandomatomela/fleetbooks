@@ -1,0 +1,2 @@
+-- Intentionally empty. The application is now seeded with real data entered
+-- through the UI. Add demo rows here only for local testing, not production.
