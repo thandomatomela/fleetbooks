@@ -122,7 +122,7 @@ const WORKER: Permissions = {
   canImport: false,
   canViewAnalytics: false,
   canViewNotifications: true,
-  canManageReminders: true,
+  canManageReminders: false,
   canManageUsers: false,
   canEditSettings: false,
 };

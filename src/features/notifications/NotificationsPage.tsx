@@ -4,6 +4,7 @@ import { AlertTriangle, Bell, CheckCircle2, MessageSquare, Trash2 } from "lucide
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { QueryState } from "@/components/shared/QueryState";
@@ -39,6 +40,9 @@ function kindEmoji(kind: Notification["kind"]): string {
 }
 
 export function NotificationsPage() {
+  const { permissions } = useAuth();
+  const canViewFinance = permissions?.canViewFinance === true;
+  const canManageReminders = permissions?.canManageReminders === true;
   const { notifications, isLoading, isError, error } = useNotifications();
   const drivers = useDrivers();
   const transactions = useTransactions();
@@ -62,6 +66,7 @@ export function NotificationsPage() {
 
   // Per-driver current-period status, sorted worst-first.
   const rentalStatuses = useMemo(() => {
+    if (!canViewFinance || !transactions.data || transactions.isError) return [];
     const rentals = (drivers.data ?? []).filter(
       (d) => d.type === "Rental" && d.status === "Active" && d.payment_frequency && d.payment_day != null,
     );
@@ -73,7 +78,7 @@ export function NotificationsPage() {
     return rentals
       .map((d) => ({ driver: d, status: paymentStatus(d, paidByDriver.get(d.id) ?? 0, now) }))
       .sort((a, b) => toneOrder[a.status.tone] - toneOrder[b.status.tone]);
-  }, [drivers.data, transactions.data]);
+  }, [drivers.data, transactions.data, transactions.isError, canViewFinance]);
 
   async function handleDismiss(n: Notification) {
     try {
@@ -85,6 +90,7 @@ export function NotificationsPage() {
   }
 
   async function handleRemind(n: Notification) {
+    if (!canManageReminders) return;
     const d = driverById.get(n.entityId);
     if (!d) {
       toast.error("Driver not found");
@@ -116,6 +122,7 @@ export function NotificationsPage() {
   }
 
   async function handleBulkRemind() {
+    if (!canManageReminders) return;
     const withPhone = overdueRental
       .map((n) => driverById.get(n.entityId))
       .filter((d): d is NonNullable<typeof d> => !!d && !!d.phone);
@@ -147,10 +154,12 @@ export function NotificationsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/admin/reminders"><MessageSquare className="mr-2 h-4 w-4" />Reminder history</Link>
-          </Button>
-          {overdueRental.length > 0 ? (
+          {canManageReminders && (
+            <Button variant="outline" asChild>
+              <Link to="/admin/reminders"><MessageSquare className="mr-2 h-4 w-4" />Reminder history</Link>
+            </Button>
+          )}
+          {canManageReminders && overdueRental.length > 0 ? (
             <Button onClick={handleBulkRemind} disabled={bulk.isPending}>
               <MessageSquare className="mr-2 h-4 w-4" />
               {bulk.isPending ? "Queuing…" : `Send WhatsApp to ${overdueRental.length} overdue driver${overdueRental.length === 1 ? "" : "s"}`}
@@ -193,7 +202,7 @@ export function NotificationsPage() {
                       <p className="mt-0.5 text-sm text-muted-foreground">{n.description}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      {n.kind === "rental_overdue" || n.kind === "rental_partial" ? (
+                      {canManageReminders && (n.kind === "rental_overdue" || n.kind === "rental_partial") ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -222,7 +231,7 @@ export function NotificationsPage() {
         )}
       </QueryState>
 
-      {rentalStatuses.length > 0 ? (
+      {canViewFinance && rentalStatuses.length > 0 ? (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between py-3">
             <CardTitle className="flex items-center gap-2 text-base">

@@ -22,6 +22,7 @@ describe("permissionsFor", () => {
 
   it("Worker manages fleet but never sees money", () => {
     const p = permissionsFor("Worker");
+    expect(p.canManageReminders).toBe(false);
     expect(p.canSeeMoney).toBe(false);
     expect(p.canViewFinance).toBe(false);
     expect(p.canManageFinance).toBe(false);
