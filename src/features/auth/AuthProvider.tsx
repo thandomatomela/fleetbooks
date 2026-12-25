@@ -56,61 +56,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    let mounted = true;
+  let mounted = true;
+  let currentUserId: string | null | undefined;
+  let requestId = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-    (async () => {
-      try {
-        // Read whatever's in localStorage. getSession is supposed to be
-        // near-instant; the timeout exists only as a safety net for the very
-        // rare case where storage I/O itself stalls. Crucially we do NOT call
-        // signOut on timeout — that would wipe the user's stored session and
-        // bounce them to /login on every refresh. We let `autoRefreshToken`
-        // (configured on the client) handle stale tokens transparently; if a
-        // refresh truly fails the SDK emits a SIGNED_OUT event which we pick
-        // up via onAuthStateChange below.
-        const sessionResult = await withTimeout(
-          supabase.auth.getSession(),
-          15000,
-          { data: { session: null }, error: null } as Awaited<ReturnType<typeof supabase.auth.getSession>>,
-        );
-        if (!mounted) return;
-        const sess = sessionResult.data.session;
-        setSession(sess);
-        if (sess?.user) {
-          const r = await loadProfile(sess.user.id);
-          if (mounted) {
-            setProfile(r.profile);
-            setProfileError(r.error);
-          }
-        }
-      } catch (err) {
-        console.error("[auth] bootstrap failed", err);
-        if (mounted) setProfileError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (mounted) setIsLoading(false);
-      }
-    })();
-
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, next) => {
+  const { data: sub } = supabase.auth.onAuthStateChange(
+    (_event, next) => {
       if (!mounted) return;
-      setSession(next);
-      if (next?.user) {
-        const r = await loadProfile(next.user.id);
-        if (mounted) {
-          setProfile(r.profile);
-          setProfileError(r.error);
-        }
-      } else {
-        setProfile(null);
-        setProfileError(null);
-      }
-    });
 
-    return () => {
-      mounted = false;
-      sub.subscription.unsubscribe();
-    };
-  }, []);
+      const userId = next?.user.id ?? null;
+
+      setSession(next);
+
+      if (userId === currentUserId) return;
+
+      currentUserId = userId;
+      const request = ++requestId;
+
+      clearTimeout(timer);
+      setProfile(null);
+      setProfileError(null);
+
+      if (!userId) {
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+
+      timer = setTimeout(async () => {
+        const r = await withTimeout(
+          loadProfile(userId),
+          15000,
+          {
+            profile: null,
+            error: "Profile loading timed out. Please retry.",
+          }
+        );
+
+        if (!mounted || request !== requestId) return;
+
+        setProfile(r.profile);
+        setProfileError(r.error);
+        setIsLoading(false);
+      }, 0);
+    }
+  );
+
+  return () => {
+    mounted = false;
+    clearTimeout(timer);
+    sub.subscription.unsubscribe();
+  };
+}, []);
 
   const value = useMemo<AuthContextValue>(() => {
     const role = profile?.role ?? null;
